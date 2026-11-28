@@ -1,0 +1,111 @@
+name: "Reusable Quality & Cognitive Debt Gate"
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner label(s) (JSON string or single label)"
+        type: string
+        default: "self-hosted"
+      python-check:
+        description: "Run Python linting, typing, and checks"
+        type: boolean
+        default: true
+      rust-check:
+        description: "Run Rust clippy checks"
+        type: boolean
+        default: false
+      max-pr-loc:
+        description: "Maximum allowed PR LOC to prevent cognitive overload"
+        type: number
+        default: 400
+      strict-size:
+        description: "Strictly fail PR if LOC exceeds limit"
+        type: boolean
+        default: false
+      check-import-boundaries:
+        description: "Check architectural boundaries with import-linter"
+        type: boolean
+        default: false
+      toolchain-ref:
+        description: "Git ref/branch of stovo-toolchain to use"
+        type: string
+        default: "main"
+
+jobs:
+  quality-gate:
+    name: "PR Gate & Quality Checks"
+    runs-on: ${{ inputs.runs-on }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out target repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check out stovo-toolchain shared assets
+        uses: actions/checkout@v4
+        with:
+          repository: stovo-team/stovo-toolchain
+          ref: ${{ inputs.toolchain-ref }}
+          path: .stovo-toolchain
+
+      - name: Setup runner environment
+        uses: ./.stovo-toolchain/actions/setup-runner-env
+
+      - name: Run PR Sizing and Anti-Test-Weakening Gate
+        run: |
+          STRICT_FLAG=""
+          if [ "${{ inputs.strict-size }}" = "true" ]; then
+            STRICT_FLAG="--strict-size"
+          fi
+          python3 .stovo-toolchain/scripts/check_pr_gates.py \
+            --base "${{ github.base_ref || 'origin/main' }}" \
+            --max-loc "${{ inputs.max-pr-loc }}" \
+            --allow-bypass \
+            $STRICT_FLAG
+
+      - name: Run Python Quality & Cognitive Linting (Ruff)
+        if: inputs.python-check
+        run: |
+          CONFIG_ARG=""
+          if [ ! -f "pyproject.toml" ] || ! grep -q "\[tool.ruff\]" pyproject.toml 2>/dev/null; then
+            CONFIG_ARG="--config .stovo-toolchain/configs/python/ruff.base.toml"
+          fi
+          if command -v uvx >/dev/null 2>&1; then
+            uvx ruff check . $CONFIG_ARG
+          elif command -v ruff >/dev/null 2>&1; then
+            ruff check . $CONFIG_ARG
+          elif [ -f .venv/bin/ruff ]; then
+            .venv/bin/ruff check . $CONFIG_ARG
+          elif [ -f .venv/Scripts/ruff.exe ]; then
+            .venv/Scripts/ruff.exe check . $CONFIG_ARG
+          else
+            echo "ruff not available; skipping ruff step"
+          fi
+
+      - name: Run Architectural Boundary Checks (import-linter)
+        if: inputs.python-check && inputs.check-import-boundaries
+        run: |
+          if command -v uvx >/dev/null 2>&1; then
+            uvx --from import-linter lint-imports
+          elif command -v lint-imports >/dev/null 2>&1; then
+            lint-imports
+          elif [ -f .venv/bin/lint-imports ]; then
+            .venv/bin/lint-imports
+          elif [ -f .venv/Scripts/lint-imports.exe ]; then
+            .venv/Scripts/lint-imports.exe
+          else
+            echo "import-linter not available; skipping import boundaries check"
+          fi
+
+      - name: Run Rust Clippy Gate
+        if: inputs.rust-check
+        run: |
+          if command -v cargo >/dev/null 2>&1; then
+            cargo clippy --all-targets -- -D warnings
+          else
+            echo "cargo not available; skipping clippy check"
+          fi

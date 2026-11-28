@@ -1,0 +1,111 @@
+name: "Reusable Security & SAST Gate"
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner label"
+        type: string
+        default: "self-hosted"
+      scan-secrets:
+        description: "Run Gitleaks secret scanning"
+        type: boolean
+        default: true
+      scan-sast:
+        description: "Run Semgrep SAST security analysis"
+        type: boolean
+        default: true
+      audit-python:
+        description: "Run pip-audit for Python CVEs"
+        type: boolean
+        default: true
+      audit-rust:
+        description: "Run cargo-audit and cargo-deny for Rust"
+        type: boolean
+        default: false
+      toolchain-ref:
+        description: "Git ref/branch of stovo-toolchain to use"
+        type: string
+        default: "main"
+
+jobs:
+  security-gate:
+    name: "Security, SAST & Supply Chain Gate"
+    runs-on: ${{ inputs.runs-on }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check out stovo-toolchain shared assets
+        uses: actions/checkout@v4
+        with:
+          repository: stovo-team/stovo-toolchain
+          ref: ${{ inputs.toolchain-ref }}
+          path: .stovo-toolchain
+
+      - name: Setup runner environment
+        uses: ./.stovo-toolchain/actions/setup-runner-env
+
+      - name: Run Secret Scanning (Gitleaks)
+        if: inputs.scan-secrets
+        run: |
+          CONFIG_FILE=".gitleaks.toml"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            CONFIG_FILE=".stovo-toolchain/configs/security/.gitleaks.toml"
+          fi
+          if command -v gitleaks >/dev/null 2>&1; then
+            gitleaks detect --config "$CONFIG_FILE" --redact --verbose
+          elif command -v docker >/dev/null 2>&1; then
+            docker run --rm -v "${PWD}:/path" zricethezav/gitleaks:latest detect --source="/path" --config="/path/$CONFIG_FILE" --redact --verbose
+          else
+            echo "gitleaks or docker not available on runner; skipping gitleaks"
+          fi
+
+      - name: Run Static Application Security Testing (Semgrep SAST)
+        if: inputs.scan-sast
+        run: |
+          CONFIG_FILE=".semgrep.yml"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            CONFIG_FILE=".stovo-toolchain/configs/security/.semgrep.yml"
+          fi
+          if command -v uvx >/dev/null 2>&1; then
+            uvx semgrep scan --config "$CONFIG_FILE" --error .
+          elif command -v semgrep >/dev/null 2>&1; then
+            semgrep scan --config "$CONFIG_FILE" --error .
+          else
+            echo "semgrep not installed; skipping SAST scan"
+          fi
+
+      - name: Audit Python Dependencies (pip-audit)
+        if: inputs.audit-python
+        run: |
+          if command -v uvx >/dev/null 2>&1; then
+            uvx pip-audit || true
+          elif command -v pip-audit >/dev/null 2>&1; then
+            pip-audit || true
+          elif [ -f .venv/bin/pip-audit ]; then
+            .venv/bin/pip-audit || true
+          elif [ -f .venv/Scripts/pip-audit.exe ]; then
+            .venv/Scripts/pip-audit.exe || true
+          else
+            echo "pip-audit not installed; skipping dependency audit"
+          fi
+
+      - name: Audit Rust Dependencies & Licenses (cargo-audit & cargo-deny)
+        if: inputs.audit-rust
+        run: |
+          if command -v cargo-audit >/dev/null 2>&1 || cargo audit --version >/dev/null 2>&1; then
+            cargo audit || true
+          fi
+          DENY_CONFIG="deny.toml"
+          if [ ! -f "$DENY_CONFIG" ]; then
+            DENY_CONFIG=".stovo-toolchain/configs/rust/deny.base.toml"
+          fi
+          if command -v cargo-deny >/dev/null 2>&1 || cargo deny --version >/dev/null 2>&1; then
+            cargo deny check --config "$DENY_CONFIG" || true
+          fi

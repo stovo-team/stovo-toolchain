@@ -1,0 +1,33 @@
+name: "Toolchain Self-Verification CI"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: toolchain-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-test:
+    name: "Toolchain Self Tests & Lint"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Toolchain Unit Tests
+        run: |
+          python -m unittest discover -s tests
+
+      - name: Lint Toolchain Python Code
+        run: |
+          pip install ruff
+          ruff check scripts/ tests/

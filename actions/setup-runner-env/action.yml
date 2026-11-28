@@ -1,0 +1,137 @@
+name: "Setup Stovo Runner Environment"
+description: "Initializes runner environment, MSVC toolchain on Windows, Python, Rust, uv, and safe directory permissions."
+
+inputs:
+  setup-python:
+    description: "Whether to ensure Python and uv are configured"
+    required: false
+    default: "true"
+  setup-rust:
+    description: "Whether to ensure Rust toolchain is configured"
+    required: false
+    default: "true"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Configure safe directory permissions
+      shell: bash
+      run: |
+        git config --system --add safe.directory "*" || true
+        git config --global --add safe.directory "*" || true
+        if [ -n "$GITHUB_WORKSPACE" ]; then
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+        fi
+
+    - name: Windows Toolchain & Path Discovery
+      if: runner.os == 'Windows'
+      shell: powershell
+      run: |
+        Write-Host "Configuring Windows runner environment..."
+        $workspace = $env:GITHUB_WORKSPACE
+        if ($workspace) {
+          $wsForward = $workspace -replace '\\', '/'
+          git config --system --add safe.directory $wsForward
+          git config --global --add safe.directory $wsForward
+        }
+        $git = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue
+        if ($git) {
+          $gitRoot = Split-Path (Split-Path $git.Source -Parent) -Parent
+          $gitBash = Join-Path $gitRoot 'bin\bash.exe'
+          if (Test-Path $gitBash) {
+            Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $gitBash -Parent)
+          }
+        }
+        $vswhereCmd = Get-Command vswhere.exe -CommandType Application -ErrorAction SilentlyContinue
+        $vswhere = if ($vswhereCmd) { $vswhereCmd.Source } else { $null }
+        if (-not $vswhere -and (Test-Path 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe')) {
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+        }
+        if (-not $vswhere -and (Test-Path 'C:\Program Files\Microsoft Visual Studio\Installer\vswhere.exe')) {
+          $vswhere = 'C:\Program Files\Microsoft Visual Studio\Installer\vswhere.exe'
+        }
+
+        $msvcLinker = $null
+        $msvcLibDir = $null
+        if ($vswhere) {
+          $vsInstallPaths = & $vswhere -products * -property installationPath
+          foreach ($vp in $vsInstallPaths) {
+            if ($vp -and (Test-Path $vp)) {
+              $linkCandidates = Resolve-Path (Join-Path $vp 'VC\Tools\MSVC\*\bin\Hostx64\x64\link.exe') -ErrorAction SilentlyContinue
+              if ($linkCandidates) {
+                $msvcLinker = $linkCandidates[-1].Path
+                $libCandidates = Resolve-Path (Join-Path $vp 'VC\Tools\MSVC\*\lib\x64') -ErrorAction SilentlyContinue
+                if ($libCandidates) {
+                  $msvcLibDir = $libCandidates[-1].Path
+                }
+                break
+              }
+            }
+          }
+        }
+
+        if (-not $msvcLinker) {
+          $directCandidates = Resolve-Path 'C:\Program Files*\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\link.exe' -ErrorAction SilentlyContinue
+          if ($directCandidates) {
+            $msvcLinker = $directCandidates[-1].Path
+            $libCandidates = Resolve-Path (Join-Path (Split-Path (Split-Path (Split-Path $msvcLinker -Parent) -Parent) -Parent) 'lib\x64') -ErrorAction SilentlyContinue
+            if ($libCandidates) {
+              $msvcLibDir = $libCandidates[-1].Path
+            }
+          }
+        }
+
+        $sdkUm = Resolve-Path 'C:\Program Files*\Windows Kits\10\Lib\*\um\x64' -ErrorAction SilentlyContinue
+        $sdkUcrt = Resolve-Path 'C:\Program Files*\Windows Kits\10\Lib\*\ucrt\x64' -ErrorAction SilentlyContinue
+        $libPaths = @()
+        if ($msvcLibDir) { $libPaths += $msvcLibDir }
+        if ($sdkUm) { $libPaths += $sdkUm[-1].Path }
+        if ($sdkUcrt) { $libPaths += $sdkUcrt[-1].Path }
+        if ($libPaths.Count -gt 0) {
+          $libString = ($libPaths -join ';')
+          "LIB=$libString;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        }
+
+        if ($msvcLinker -and $sdkUm) {
+          Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $msvcLinker -Parent)
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$msvcLinker" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        } elseif (Test-Path 'C:\Program Files\Git\mingw64\bin') {
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\mingw64\bin'
+        }
+
+        if (Test-Path 'C:\Users\Ivan\.rustup') {
+          "RUSTUP_HOME=C:\Users\Ivan\.rustup" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        }
+        if (Test-Path 'C:\Users\Ivan\.cargo') {
+          "CARGO_HOME=C:\Users\Ivan\.cargo" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        }
+        "PYTHONUTF8=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+        $extraBins = @(
+          'C:\Users\Ivan\.cargo\bin',
+          'C:\Users\Ivan\.local\bin',
+          'C:\Users\Ivan\AppData\Roaming\uv\bin'
+        )
+        foreach ($bin in $extraBins) {
+          if (Test-Path $bin) {
+            Add-Content -Path $env:GITHUB_PATH -Value $bin
+          }
+        }
+
+        $pythonPaths = @(
+          'C:\Users\Ivan\AppData\Local\Programs\Python\Python313',
+          'C:\Users\Ivan\AppData\Local\Programs\Python\Python312',
+          'C:\Program Files\Python313',
+          'C:\Program Files\Python312'
+        )
+        foreach ($py in $pythonPaths) {
+          if (Test-Path $py) {
+            Add-Content -Path $env:GITHUB_PATH -Value $py
+            Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $py 'Scripts')
+            $pyExe = Join-Path $py 'python.exe'
+            $py3Exe = Join-Path $py 'python3.exe'
+            if ((Test-Path $pyExe) -and (-not (Test-Path $py3Exe))) {
+              Copy-Item $pyExe $py3Exe -Force -ErrorAction SilentlyContinue
+            }
+          }
+        }

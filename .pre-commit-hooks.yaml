@@ -1,0 +1,30 @@
+- id: check-pr-gates
+  name: Stovo Anti-Test-Weakening and PR Size Guard
+  description: Guards against bloated PRs (>400 LOC) and prevented test weakening
+  entry: python scripts/check_pr_gates.py
+  language: python
+  stages: [pre-push]
+  pass_filenames: false
+
+- id: gitleaks
+  name: Stovo Shared Gitleaks Secret Scanner
+  description: Detects hardcoded secrets, api keys, and tokens
+  entry: gitleaks detect --redact --verbose
+  language: system
+  stages: [pre-commit]
+
+- id: okf-update
+  name: OKF Knowledge Update
+  description: Automatically updates repository knowledge facts for changed files
+  entry: okf-agent update . --changed-files
+  language: system
+  pass_filenames: true
+  stages: [pre-commit]
+
+- id: okf-gate
+  name: OKF Quality & Cognitive Debt Gate
+  description: Enforces that OKF repository knowledge and documentation are in sync
+  entry: okf-agent gate .
+  language: system
+  pass_filenames: false
+  stages: [pre-push]
