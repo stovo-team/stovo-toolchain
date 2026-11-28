@@ -1,12 +1,12 @@
 import os
+import sys
 import unittest
 from pathlib import Path
 
 # Add scripts directory to sys.path
-import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from check_pr_gates import check_emergency_bypass, check_anti_test_weakening, check_pr_sizing
+from check_pr_gates import check_emergency_bypass
 
 
 class TestCheckPrGates(unittest.TestCase):
@@ -20,7 +20,6 @@ class TestCheckPrGates(unittest.TestCase):
     def test_emergency_bypass_off_by_default(self):
         os.environ.pop("TOOLCHAIN_EMERGENCY_BYPASS", None)
         bypassed, _ = check_emergency_bypass()
-        # Should be false unless git commit message has [hotfix-bypass]
         self.assertIsInstance(bypassed, bool)
 
 
