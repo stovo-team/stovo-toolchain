@@ -1,0 +1,52 @@
+# Stovo Toolchain - Shared SAST Security Rules
+rules:
+  - id: stovo-no-raw-sql-concat
+    languages: [python]
+    severity: ERROR
+    message: "Potential SQL Injection: Avoid formatted or concatenated strings in SQL queries. Use parameterized queries."
+    paths:
+      exclude:
+        - "**/migrations/**"
+    patterns:
+      - pattern-either:
+          - pattern: sqlalchemy.text(f"...")
+          - pattern: sqlalchemy.text("..." + ...)
+          - pattern: sqlalchemy.text("..." % ...)
+          - pattern: sqlalchemy.text("...".format(...))
+          - pattern: $SESSION.execute(sqlalchemy.text(f"..."))
+          - pattern: $SESSION.execute(f"...")
+          - pattern: $SESSION.execute("..." + ...)
+          - pattern: $CURSOR.execute(f"...")
+          - pattern: $CURSOR.execute("..." + ...)
+
+  - id: stovo-no-shell-exec
+    languages: [python]
+    severity: ERROR
+    message: "Security violation: Direct shell execution (shell=True, os.system, eval, exec) is strictly forbidden in application code."
+    paths:
+      exclude:
+        - "**/scripts/**"
+        - "**/tests/**"
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.run(..., shell=True, ...)
+          - pattern: subprocess.Popen(..., shell=True, ...)
+          - pattern: subprocess.call(..., shell=True, ...)
+          - pattern: subprocess.check_output(..., shell=True, ...)
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: stovo-no-any-in-public-ports
+    languages: [python]
+    severity: ERROR
+    message: "Cognitive Debt & Clean Architecture: Ports must define explicit domain models; never use typing.Any in public protocol/port methods."
+    paths:
+      include:
+        - "**/ports/**"
+        - "**/domain/**"
+    patterns:
+      - pattern-either:
+          - pattern: "def $METHOD(..., $ARG: Any, ...) -> $RET: ..."
+          - pattern: "def $METHOD(...) -> Any: ..."

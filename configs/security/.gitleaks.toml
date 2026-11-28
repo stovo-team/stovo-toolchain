@@ -1,0 +1,26 @@
+# Stovo Toolchain - Shared Gitleaks Security Configuration
+title = "Stovo Organization Shared Gitleaks Policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Global allowlist for fixtures, documentation examples, and synthetic tokens"
+paths = [
+    '''tests/.*''',
+    '''test/.*''',
+    '''\.okf/.*''',
+    '''docs/.*''',
+    '''\.env\.example''',
+    '''\.env\.deploy\.example''',
+    '''fixture.*''',
+]
+stopwords = [
+    "synthetic-password",
+    "synthetic-token",
+    "synthetic-client-secret",
+    "example.test",
+    "stovo_test",
+    "test-access-token",
+    "test-secret",
+]
