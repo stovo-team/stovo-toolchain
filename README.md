@@ -9,74 +9,29 @@
 Ниже представлена полная схема работы пайплайнов Toolchain от локальной разработки до гейтов в Pull Request:
 
 ```mermaid
-flowchart TD
-    subgraph Local["💻 Локальная разработка (Pre-Commit / Pre-Push)"]
-        Dev["Инженер / AI-Агент (Codex, Claude, Cursor)"]
-        PC["Pre-commit Hooks (.pre-commit-config.yaml)"]
-        HookSecrets["gitleaks (поиск секретов)"]
-        HookSize["check-pr-gates (размер PR <= 400 LOC)"]
-        HookTests["anti-test-weakening (запрет удаления тестов/skip)"]
-        HookOKF["okf-update & okf-gate (актуализация знаний в .okf)"]
-        
-        Dev --> PC
-        PC --> HookSecrets
-        PC --> HookSize
-        PC --> HookTests
-        PC --> HookOKF
+flowchart LR
+    %% Main Flow
+    PR([Git Push / PR]) --> Setup["🛠️ Setup Runner<br/><code>setup-runner-env</code>"]
+
+    subgraph Gates["Параллельные защитные гейты"]
+        direction TB
+        QG["⚡ <b>Quality & Cognitive Gate</b><br/>• PR Size (&le; 400 LOC) & Anti-Test-Weakening<br/>• Linters: Go, Kotlin, React, Python, Rust<br/>• Architectural Boundaries"]
+        SG["🔒 <b>Security & SAST Gate</b><br/>• Gitleaks (секреты и токены)<br/>• Semgrep (SAST уязвимости)<br/>• Dependency Audits"]
+        OG["🧠 <b>OKF Knowledge Gate</b><br/>• okf-agent validate & docs check<br/>• Контроль дрифта базы знаний"]
     end
 
-    subgraph CI["🚀 GitHub Actions CI Pipeline"]
-        PR["Pull Request / Push to main"]
-        
-        subgraph RunnerEnv["0. Унификация Runner-окружения"]
-            SetupEnv["actions/setup-runner-env<br/>• Кроссплатформенная автоконфигурация (Linux / Windows MSVC)<br/>• Динамический поиск профиля и путей: Go, Node, Rust, Python, Java<br/>• Регистрация safe.directory и прав Git"]
-        end
+    Setup --> QG
+    Setup --> SG
+    Setup --> OG
 
-        subgraph Gates["Параллельные защитные гейты"]
-            direction TB
-            
-            subgraph QualityGate["1. Quality & Cognitive Gate<br/>(reusable-quality-gate.yml)"]
-                Q_Size["check_pr_gates.py:<br/>PR Sizing (<=400 LOC) & Anti-Test-Weakening"]
-                Q_Go["Go: golangci-lint (depguard чистой архитектуры)"]
-                Q_Kotlin["Kotlin: Detekt (сложность, вложенность)"]
-                Q_Frontend["React/TS: ESLint (типизация, хуки, глубина функций)"]
-                Q_Python["Python: Ruff & Import-Linter"]
-                Q_Rust["Rust: Clippy (-D warnings)"]
-                Q_OPF["OPF: opf check (валидация промптов)"]
-            end
+    QG --> Decision{Все проверки<br/>пройдены?}
+    SG --> Decision
+    OG --> Decision
 
-            subgraph SecurityGate["2. Security & Supply Chain Gate<br/>(reusable-security-gate.yml)"]
-                S_Secrets["Gitleaks (утечки токенов и ключей)"]
-                S_SAST["Semgrep (SAST: инъекции, небезопасный код)"]
-                S_Deps["Audit зависимостей: pip-audit, cargo-deny, govulncheck, npm audit"]
-            end
+    Decision -->|Да| Merge([✅ Merge разрешен])
+    Decision -->|Нет| Blocked([❌ PR заблокирован])
 
-            subgraph OKFGate["3. OKF Knowledge & Brain Gate<br/>(reusable-okf-gate.yml)"]
-                O_Index["okf-agent index & docs build"]
-                O_Validate["okf-agent validate (целостность фактов)"]
-                O_Gate["okf-agent gate (предотвращение дрифта документации и контекста)"]
-            end
-        end
-
-        Bypass{"[hotfix-bypass] или<br/>TOOLCHAIN_EMERGENCY_BYPASS=1?"}
-        Success["✅ Merge разрешен"]
-        Blocked["❌ PR заблокирован"]
-    end
-
-    PR --> SetupEnv
-    SetupEnv --> QualityGate
-    SetupEnv --> SecurityGate
-    SetupEnv --> OKFGate
-
-    QualityGate --> Bypass
-    SecurityGate --> Bypass
-    OKFGate --> Bypass
-
-    Bypass -- "Да (P0 авария)" --> Success
-    Bypass -- "Нет (штатный режим)" --> Success
-    QualityGate -- "Нарушение" --> Blocked
-    SecurityGate -- "Уязвимость/Утечка" --> Blocked
-    OKFGate -- "Рассинхрон контекста" --> Blocked
+    Blocked -.->|P0 Авария: [hotfix-bypass]| Merge
 ```
 
 ---
