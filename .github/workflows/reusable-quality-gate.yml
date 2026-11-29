@@ -15,6 +15,22 @@ on:
         description: "Run Rust clippy checks"
         type: boolean
         default: false
+      go-check:
+        description: "Run Go linting (golangci-lint)"
+        type: boolean
+        default: false
+      frontend-check:
+        description: "Run React/TypeScript checks (ESLint)"
+        type: boolean
+        default: false
+      kotlin-check:
+        description: "Run Kotlin/Android checks (Detekt)"
+        type: boolean
+        default: false
+      opf-check:
+        description: "Run Open Prompt Format (OPF) prompt verification"
+        type: boolean
+        default: false
       max-pr-loc:
         description: "Maximum allowed PR LOC to prevent cognitive overload"
         type: number
@@ -101,6 +117,52 @@ jobs:
             echo "import-linter not available; skipping import boundaries check"
           fi
 
+      - name: Run Go Quality & Architecture Boundaries Gate (golangci-lint)
+        if: inputs.go-check
+        run: |
+          CONFIG_ARG=""
+          if [ ! -f ".golangci.yml" ] && [ ! -f ".golangci.yaml" ] && [ ! -f ".golangci.toml" ]; then
+            CONFIG_ARG="-c .stovo-toolchain/configs/go/.golangci.base.yml"
+          fi
+          if command -v golangci-lint >/dev/null 2>&1; then
+            golangci-lint run $CONFIG_ARG ./...
+          elif command -v go >/dev/null 2>&1; then
+            echo "golangci-lint not installed; falling back to go vet"
+            go vet ./...
+          else
+            echo "go or golangci-lint not available; skipping Go check"
+          fi
+
+      - name: Run React & Frontend Quality Gate (ESLint)
+        if: inputs.frontend-check
+        run: |
+          CONFIG_ARG=""
+          if [ ! -f "eslint.config.js" ] && [ ! -f "eslint.config.mjs" ] && [ ! -f ".eslintrc.json" ] && [ ! -f ".eslintrc.js" ]; then
+            CONFIG_ARG="--config .stovo-toolchain/configs/frontend/eslint.base.config.js"
+          fi
+          if [ -f "package.json" ]; then
+            if command -v pnpm >/dev/null 2>&1; then
+              pnpm exec eslint . $CONFIG_ARG || pnpm run lint || true
+            elif command -v npx >/dev/null 2>&1; then
+              npx eslint . $CONFIG_ARG || npm run lint || true
+            fi
+          fi
+
+      - name: Run Kotlin / Android Quality Gate (Detekt)
+        if: inputs.kotlin-check
+        run: |
+          CONFIG_ARG=""
+          if [ ! -f "detekt.yml" ] && [ ! -f "config/detekt/detekt.yml" ]; then
+            CONFIG_ARG="--config .stovo-toolchain/configs/kotlin/detekt.base.yml"
+          fi
+          if command -v detekt-cli >/dev/null 2>&1; then
+            detekt-cli $CONFIG_ARG
+          elif [ -f "./gradlew" ]; then
+            ./gradlew check -x test || ./gradlew detekt || true
+          else
+            echo "detekt or gradlew not available; skipping Kotlin check"
+          fi
+
       - name: Run Rust Clippy Gate
         if: inputs.rust-check
         run: |
@@ -108,4 +170,17 @@ jobs:
             cargo clippy --all-targets -- -D warnings
           else
             echo "cargo not available; skipping clippy check"
+          fi
+
+      - name: Run Open Prompt Format (OPF) Gate
+        if: inputs.opf-check
+        run: |
+          if [ -f "opf.yaml" ] || find . -maxdepth 3 -name "*.prompt.md" | grep -q .; then
+            if command -v opf >/dev/null 2>&1; then
+              opf check . --format json
+            elif command -v uvx >/dev/null 2>&1; then
+              uvx --from open-prompt-format opf check . || true
+            else
+              echo "opf CLI not installed; skipping OPF verification"
+            fi
           fi

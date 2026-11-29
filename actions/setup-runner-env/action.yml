@@ -1,5 +1,5 @@
 name: "Setup Stovo Runner Environment"
-description: "Initializes runner environment, MSVC toolchain on Windows, Python, Rust, uv, and safe directory permissions."
+description: "Initializes runner environment, MSVC toolchain on Windows, Python, Rust, Go, Node.js, and safe directory permissions."
 
 inputs:
   setup-python:
@@ -8,6 +8,14 @@ inputs:
     default: "true"
   setup-rust:
     description: "Whether to ensure Rust toolchain is configured"
+    required: false
+    default: "true"
+  setup-go:
+    description: "Whether to ensure Go toolchain is configured"
+    required: false
+    default: "true"
+  setup-node:
+    description: "Whether to ensure Node.js is configured"
     required: false
     default: "true"
 
@@ -23,6 +31,29 @@ runs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
         fi
 
+    - name: Linux Toolchain & Path Discovery
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo "Configuring Linux runner environment..."
+        PATHS_TO_ADD=(
+          "$HOME/.cargo/bin"
+          "$HOME/.cargo-okf/bin"
+          "$HOME/.okf-bin"
+          "$HOME/.local/bin"
+          "$HOME/go/bin"
+          "/usr/local/go/bin"
+          "$HOME/.nvm/versions/node/$(ls $HOME/.nvm/versions/node 2>/dev/null | tail -n 1)/bin"
+        )
+        for p in "${PATHS_TO_ADD[@]}"; do
+          if [ -d "$p" ]; then
+            echo "$p" >> $GITHUB_PATH
+          fi
+        done
+        if [ -d "$HOME/go" ]; then
+          echo "GOPATH=$HOME/go" >> $GITHUB_ENV
+        fi
+
     - name: Windows Toolchain & Path Discovery
       if: runner.os == 'Windows'
       shell: powershell
@@ -34,6 +65,8 @@ runs:
           git config --system --add safe.directory $wsForward
           git config --global --add safe.directory $wsForward
         }
+        $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
+
         $git = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue
         if ($git) {
           $gitRoot = Split-Path (Split-Path $git.Source -Parent) -Parent
@@ -99,18 +132,26 @@ runs:
           Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\mingw64\bin'
         }
 
-        if (Test-Path 'C:\Users\Ivan\.rustup') {
-          "RUSTUP_HOME=C:\Users\Ivan\.rustup" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        $rustupHome = Join-Path $userProfile '.rustup'
+        if (Test-Path $rustupHome) {
+          "RUSTUP_HOME=$rustupHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
         }
-        if (Test-Path 'C:\Users\Ivan\.cargo') {
-          "CARGO_HOME=C:\Users\Ivan\.cargo" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        $cargoHome = Join-Path $userProfile '.cargo'
+        if (Test-Path $cargoHome) {
+          "CARGO_HOME=$cargoHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
         }
         "PYTHONUTF8=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
         $extraBins = @(
-          'C:\Users\Ivan\.cargo\bin',
-          'C:\Users\Ivan\.local\bin',
-          'C:\Users\Ivan\AppData\Roaming\uv\bin'
+          (Join-Path $userProfile '.cargo\bin'),
+          (Join-Path $userProfile '.local\bin'),
+          (Join-Path $userProfile 'AppData\Roaming\uv\bin'),
+          (Join-Path $userProfile 'go\bin'),
+          'C:\Program Files\Go\bin',
+          'C:\Program Files\nodejs',
+          (Join-Path $userProfile 'AppData\Roaming\npm'),
+          (Join-Path $userProfile '.okf-bin'),
+          (Join-Path $userProfile '.cargo-okf\bin')
         )
         foreach ($bin in $extraBins) {
           if (Test-Path $bin) {
@@ -119,10 +160,12 @@ runs:
         }
 
         $pythonPaths = @(
-          'C:\Users\Ivan\AppData\Local\Programs\Python\Python313',
-          'C:\Users\Ivan\AppData\Local\Programs\Python\Python312',
+          (Join-Path $userProfile 'AppData\Local\Programs\Python\Python313'),
+          (Join-Path $userProfile 'AppData\Local\Programs\Python\Python312'),
+          (Join-Path $userProfile 'AppData\Local\Programs\Python\Python311'),
           'C:\Program Files\Python313',
-          'C:\Program Files\Python312'
+          'C:\Program Files\Python312',
+          'C:\Program Files\Python311'
         )
         foreach ($py in $pythonPaths) {
           if (Test-Path $py) {

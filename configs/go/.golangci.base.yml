@@ -1,0 +1,54 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - gosec
+    - depguard
+    - bodyclose
+    - sqlclosecheck
+    - noctx
+    - errorlint
+    - forbidigo
+  exclusions:
+    generated: strict
+    rules:
+      - linters:
+          - gosec
+          - noctx
+          - bodyclose
+          - errorlint
+          - forbidigo
+        path: _test\.go
+      - linters:
+          - forbidigo
+          - noctx
+          - sqlclosecheck
+          - gosec
+          - bodyclose
+        path: cmd/
+
+settings:
+  depguard:
+    rules:
+      clean-architecture-boundaries:
+        files:
+          - "**/internal/domain/**"
+          - "**/internal/ports/**"
+          - "**/internal/features/**"
+        deny:
+          - pkg: "$/internal/adapters"
+            desc: "domain, ports, and features must not import adapters"
+          - pkg: "$/internal/repository"
+            desc: "domain, ports, and features must not import repository"
+          - pkg: "$/internal/transport"
+            desc: "domain, ports, and features must not import transport"
+          - pkg: "$/internal/bootstrap"
+            desc: "domain, ports, and features must not import bootstrap"
+  forbidigo:
+    forbid:
+      - pattern: '^(panic)$'
+        msg: 'do not use panic in production packages; handle errors gracefully'
