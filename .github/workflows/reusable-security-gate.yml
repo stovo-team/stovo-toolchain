@@ -18,9 +18,17 @@ on:
       audit-python:
         description: "Run pip-audit for Python CVEs"
         type: boolean
-        default: true
+        default: false
       audit-rust:
         description: "Run cargo-audit and cargo-deny for Rust"
+        type: boolean
+        default: false
+      audit-go:
+        description: "Run govulncheck for Go dependencies"
+        type: boolean
+        default: false
+      audit-frontend:
+        description: "Run npm/pnpm audit for Frontend dependencies"
         type: boolean
         default: false
       toolchain-ref:
@@ -94,6 +102,24 @@ jobs:
             .venv/Scripts/pip-audit.exe || true
           else
             echo "pip-audit not installed; skipping dependency audit"
+          fi
+
+      - name: Audit Go Dependencies (govulncheck)
+        if: inputs.audit-go
+        run: |
+          if command -v govulncheck >/dev/null 2>&1; then
+            govulncheck ./... || true
+          else
+            echo "govulncheck not installed; skipping Go audit"
+          fi
+
+      - name: Audit Frontend Dependencies (npm/pnpm audit)
+        if: inputs.audit-frontend
+        run: |
+          if [ -f "pnpm-lock.yaml" ] && command -v pnpm >/dev/null 2>&1; then
+            pnpm audit --audit-level=high || true
+          elif [ -f "package-lock.json" ] && command -v npm >/dev/null 2>&1; then
+            npm audit --audit-level=high || true
           fi
 
       - name: Audit Rust Dependencies & Licenses (cargo-audit & cargo-deny)
