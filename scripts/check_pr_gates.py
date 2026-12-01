@@ -43,19 +43,33 @@ def run_git(args: list[str]) -> str:
         check=False,
     )
     if result.returncode != 0:
-        return ""
+        raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout.strip()
+
+
+def run_git_diff(args: list[str], fallback_args: list[str]) -> str:
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    if result.returncode == 0:
+        return result.stdout.strip()
+    fallback = subprocess.run(["git", *fallback_args], capture_output=True, text=True, check=False)
+    if fallback.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}; fallback failed: {fallback.stderr.strip()}")
+    return fallback.stdout.strip()
 
 
 def resolve_base_ref(specified_base: str | None) -> str:
     candidates: list[str] = []
     if specified_base:
         candidates.extend([specified_base, f"origin/{specified_base}"])
+        for candidate in candidates:
+            if subprocess.run(["git", "rev-parse", "--verify", candidate], capture_output=True).returncode == 0:
+                return candidate
+        raise ValueError(f"Specified base ref does not exist: {specified_base}")
     candidates.extend(["origin/main", "main", "origin/master", "master", "HEAD~1"])
     for candidate in candidates:
-        if run_git(["rev-parse", "--verify", candidate]):
+        if subprocess.run(["git", "rev-parse", "--verify", candidate], capture_output=True).returncode == 0:
             return candidate
-    return specified_base or "HEAD~1"
+    raise ValueError("Could not auto-detect a base ref (tried origin/main, main, origin/master, master, HEAD~1)")
 
 
 def check_pr_sizing(
@@ -64,13 +78,10 @@ def check_pr_sizing(
     max_loc: int,
     extra_ignored_paths: list[str] | None = None
 ) -> tuple[bool, int, str]:
-    numstat = run_git(["diff", "--numstat", f"{base_ref}...{head_ref}"])
-    if not numstat:
-        numstat = run_git(["diff", "--numstat", base_ref, head_ref])
-    if not numstat:
-        numstat = run_git(["diff", "--numstat", "--cached", base_ref])
-    if not numstat:
-        numstat = run_git(["diff", "--numstat", base_ref])
+    numstat = run_git_diff(
+        ["diff", "--numstat", f"{base_ref}...{head_ref}"],
+        ["diff", "--numstat", base_ref, head_ref],
+    )
 
     total_added = 0
     total_deleted = 0
@@ -124,13 +135,10 @@ def check_anti_test_weakening(
 ) -> tuple[bool, list[str]]:
     test_args = ["--", *(test_dirs or ["tests/", "test/"])]
 
-    diff = run_git(["diff", "-U0", f"{base_ref}...{head_ref}", *test_args])
-    if not diff:
-        diff = run_git(["diff", "-U0", base_ref, head_ref, *test_args])
-    if not diff:
-        diff = run_git(["diff", "-U0", "--cached", base_ref, *test_args])
-    if not diff:
-        diff = run_git(["diff", "-U0", base_ref, *test_args])
+    diff = run_git_diff(
+        ["diff", "-U0", f"{base_ref}...{head_ref}", *test_args],
+        ["diff", "-U0", base_ref, head_ref, *test_args],
+    )
 
     violations: list[str] = []
     current_file = ""
@@ -203,7 +211,11 @@ def main() -> int:
         print("Gates skipped for critical incident resolution.")
         return 0
 
-    base = resolve_base_ref(args.base)
+    try:
+        base = resolve_base_ref(args.base)
+    except (RuntimeError, ValueError) as error:
+        print(f"Unable to resolve PR base: {error}", file=sys.stderr)
+        return 2
     head = args.head
     print(f"Checking PR gates: base={base}, head={head}")
 
