@@ -1,0 +1,32 @@
+name: Build and publish an image with Kiri Forge
+description: Run a Kiri Forge build using the runner's configured temporary registry credentials
+inputs:
+  context:
+    description: Docker build context
+    required: true
+  dockerfile:
+    description: Dockerfile path
+    required: true
+  platforms:
+    description: Comma-separated target platforms
+    required: true
+  tags:
+    description: Newline-separated image tags
+    required: true
+  labels:
+    description: Newline-separated image labels
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: powershell
+      env:
+        BUILD_CONTEXT: ${{ inputs.context }}
+        BUILD_DOCKERFILE: ${{ inputs.dockerfile }}
+        BUILD_PLATFORMS: ${{ inputs.platforms }}
+        BUILD_TAGS: ${{ inputs.tags }}
+        BUILD_LABELS: ${{ inputs.labels }}
+      run: |
+        & "$env:GITHUB_ACTION_PATH/build.ps1"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
