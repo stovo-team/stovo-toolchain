@@ -1,0 +1,25 @@
+name: Reclaim Stovo Windows runner container data
+
+description: Prune unused Docker and Kiri Forge data, then reclaim Kiri virtual disk space.
+
+inputs:
+  forge-cache-limit-gb:
+    description: Clear the full Forge build cache only when it exceeds this size in decimal GB.
+    required: false
+    default: '20'
+  docker-stale-after:
+    description: Age filter for stopped containers and Docker build cache.
+    required: false
+    default: 24h
+
+runs:
+  using: composite
+  steps:
+    - name: Prune Docker and Kiri data
+      shell: powershell
+      env:
+        FORGE_CACHE_LIMIT_GB: ${{ inputs.forge-cache-limit-gb }}
+        DOCKER_STALE_AFTER: ${{ inputs.docker-stale-after }}
+      run: |
+        & "$env:GITHUB_ACTION_PATH/maintenance.ps1"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

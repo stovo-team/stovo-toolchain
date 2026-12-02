@@ -50,6 +50,8 @@ stovo-toolchain/
 │   │   └── ci-test-toolchain.yml       # Тестирование самого toolchain
 │   └── PULL_REQUEST_TEMPLATE.md        # Шаблон PR с чек-листом когнитивного долга
 ├── actions/
+│   ├── kiri-build/                    # Kiri Forge image build action
+│   ├── kiri-maintenance/              # Docker, Forge cache and Kiri disk cleanup
 │   └── setup-runner-env/               # Composite Action унификации runner-окружения
 │       └── action.yml                  # Автодетект путей (Windows MSVC / Linux / Go / Node / Rust)
 ├── configs/                            # Базовые конфиги линтеров (наследуются в проектах)
