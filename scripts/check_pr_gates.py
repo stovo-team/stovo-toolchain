@@ -62,12 +62,12 @@ def resolve_base_ref(specified_base: str | None) -> str:
     if specified_base:
         candidates.extend([specified_base, f"origin/{specified_base}"])
         for candidate in candidates:
-            if subprocess.run(["git", "rev-parse", "--verify", candidate], capture_output=True).returncode == 0:
+            if subprocess.run(["git", "rev-parse", "--verify", candidate], check=False, capture_output=True).returncode == 0:
                 return candidate
         raise ValueError(f"Specified base ref does not exist: {specified_base}")
     candidates.extend(["origin/main", "main", "origin/master", "master", "HEAD~1"])
     for candidate in candidates:
-        if subprocess.run(["git", "rev-parse", "--verify", candidate], capture_output=True).returncode == 0:
+        if subprocess.run(["git", "rev-parse", "--verify", candidate], check=False, capture_output=True).returncode == 0:
             return candidate
     raise ValueError("Could not auto-detect a base ref (tried origin/main, main, origin/master, master, HEAD~1)")
 

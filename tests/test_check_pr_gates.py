@@ -8,7 +8,7 @@ from pathlib import Path
 # Add scripts directory to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from check_pr_gates import (  # noqa: E402
+from check_pr_gates import (
     check_anti_test_weakening,
     check_emergency_bypass,
     check_pr_sizing,
