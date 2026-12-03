@@ -69,5 +69,6 @@ jobs:
             echo "Running OKF Quality & Cognitive Debt Gate..."
             okf-agent gate .
           else
-            echo "okf-agent CLI not found on runner PATH; skipping OKF verification."
+            echo "okf-agent CLI not found on runner PATH; it is required when .okf exists." >&2
+            exit 1
           fi

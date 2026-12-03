@@ -99,7 +99,8 @@ jobs:
           elif [ -f .venv/Scripts/ruff.exe ]; then
             .venv/Scripts/ruff.exe check . $CONFIG_ARG
           else
-            echo "ruff not available; skipping ruff step"
+            echo "ruff is required for python-check but is unavailable" >&2
+            exit 1
           fi
 
       - name: Run Architectural Boundary Checks (import-linter)
@@ -114,7 +115,8 @@ jobs:
           elif [ -f .venv/Scripts/lint-imports.exe ]; then
             .venv/Scripts/lint-imports.exe
           else
-            echo "import-linter not available; skipping import boundaries check"
+            echo "import-linter is required for check-import-boundaries but is unavailable" >&2
+            exit 1
           fi
 
       - name: Run Go Quality & Architecture Boundaries Gate (golangci-lint)
@@ -130,7 +132,8 @@ jobs:
             echo "golangci-lint not installed; falling back to go vet"
             go vet ./...
           else
-            echo "go or golangci-lint not available; skipping Go check"
+            echo "Go is required for go-check but is unavailable" >&2
+            exit 1
           fi
 
       - name: Run React & Frontend Quality Gate (ESLint)
@@ -142,10 +145,16 @@ jobs:
           fi
           if [ -f "package.json" ]; then
             if command -v pnpm >/dev/null 2>&1; then
-              pnpm exec eslint . $CONFIG_ARG || pnpm run lint || true
+              pnpm exec eslint . $CONFIG_ARG
             elif command -v npx >/dev/null 2>&1; then
-              npx eslint . $CONFIG_ARG || npm run lint || true
+              npx eslint . $CONFIG_ARG
+            else
+              echo "pnpm or npx is required for frontend-check" >&2
+              exit 1
             fi
+          else
+            echo "package.json is required for frontend-check" >&2
+            exit 1
           fi
 
       - name: Run Kotlin / Android Quality Gate (Detekt)
@@ -158,9 +167,10 @@ jobs:
           if command -v detekt-cli >/dev/null 2>&1; then
             detekt-cli $CONFIG_ARG
           elif [ -f "./gradlew" ]; then
-            ./gradlew check -x test || ./gradlew detekt || true
+            ./gradlew check -x test
           else
-            echo "detekt or gradlew not available; skipping Kotlin check"
+            echo "detekt-cli or gradlew is required for kotlin-check" >&2
+            exit 1
           fi
 
       - name: Run Rust Clippy Gate
@@ -169,7 +179,8 @@ jobs:
           if command -v cargo >/dev/null 2>&1; then
             cargo clippy --all-targets -- -D warnings
           else
-            echo "cargo not available; skipping clippy check"
+            echo "cargo is required for rust-check" >&2
+            exit 1
           fi
 
       - name: Run Open Prompt Format (OPF) Gate
@@ -179,8 +190,9 @@ jobs:
             if command -v opf >/dev/null 2>&1; then
               opf check . --format json
             elif command -v uvx >/dev/null 2>&1; then
-              uvx --from open-prompt-format opf check . || true
+              uvx --from open-prompt-format opf check .
             else
-              echo "opf CLI not installed; skipping OPF verification"
+              echo "opf or uvx is required for opf-check" >&2
+              exit 1
             fi
           fi

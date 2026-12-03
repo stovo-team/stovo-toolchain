@@ -71,7 +71,8 @@ jobs:
           elif command -v docker >/dev/null 2>&1; then
             docker run --rm -v "${PWD}:/path" zricethezav/gitleaks:latest detect --source="/path" --config="/path/$CONFIG_FILE" --redact --verbose
           else
-            echo "gitleaks or docker not available on runner; skipping gitleaks"
+            echo "gitleaks or docker is required for scan-secrets" >&2
+            exit 1
           fi
 
       - name: Run Static Application Security Testing (Semgrep SAST)
@@ -86,52 +87,66 @@ jobs:
           elif command -v semgrep >/dev/null 2>&1; then
             semgrep scan --config "$CONFIG_FILE" --error .
           else
-            echo "semgrep not installed; skipping SAST scan"
+            echo "semgrep or uvx is required for scan-sast" >&2
+            exit 1
           fi
 
       - name: Audit Python Dependencies (pip-audit)
         if: inputs.audit-python
         run: |
           if command -v uvx >/dev/null 2>&1; then
-            uvx pip-audit || true
+            uvx pip-audit
           elif command -v pip-audit >/dev/null 2>&1; then
-            pip-audit || true
+            pip-audit
           elif [ -f .venv/bin/pip-audit ]; then
-            .venv/bin/pip-audit || true
+            .venv/bin/pip-audit
           elif [ -f .venv/Scripts/pip-audit.exe ]; then
-            .venv/Scripts/pip-audit.exe || true
+            .venv/Scripts/pip-audit.exe
           else
-            echo "pip-audit not installed; skipping dependency audit"
+            echo "pip-audit or uvx is required for audit-python" >&2
+            exit 1
           fi
 
       - name: Audit Go Dependencies (govulncheck)
         if: inputs.audit-go
         run: |
           if command -v govulncheck >/dev/null 2>&1; then
-            govulncheck ./... || true
+            govulncheck ./...
           else
-            echo "govulncheck not installed; skipping Go audit"
+            echo "govulncheck is required for audit-go" >&2
+            exit 1
           fi
 
       - name: Audit Frontend Dependencies (npm/pnpm audit)
         if: inputs.audit-frontend
         run: |
           if [ -f "pnpm-lock.yaml" ] && command -v pnpm >/dev/null 2>&1; then
-            pnpm audit --audit-level=high || true
+            pnpm audit --audit-level=high
           elif [ -f "package-lock.json" ] && command -v npm >/dev/null 2>&1; then
-            npm audit --audit-level=high || true
+            npm audit --audit-level=high
+          else
+            echo "pnpm/npm and a supported lockfile are required for audit-frontend" >&2
+            exit 1
           fi
 
       - name: Audit Rust Dependencies & Licenses (cargo-audit & cargo-deny)
         if: inputs.audit-rust
         run: |
-          if command -v cargo-audit >/dev/null 2>&1 || cargo audit --version >/dev/null 2>&1; then
-            cargo audit || true
+          AUDIT_FAILED=0
+          if command -v cargo-audit >/dev/null 2>&1 || (command -v cargo >/dev/null 2>&1 && cargo audit --version >/dev/null 2>&1); then
+            cargo audit || AUDIT_FAILED=1
+          else
+            echo "cargo-audit is required for audit-rust" >&2
+            AUDIT_FAILED=1
           fi
           DENY_CONFIG="deny.toml"
           if [ ! -f "$DENY_CONFIG" ]; then
             DENY_CONFIG=".stovo-toolchain/configs/rust/deny.base.toml"
           fi
-          if command -v cargo-deny >/dev/null 2>&1 || cargo deny --version >/dev/null 2>&1; then
-            cargo deny check --config "$DENY_CONFIG" || true
+          if command -v cargo-deny >/dev/null 2>&1 || (command -v cargo >/dev/null 2>&1 && cargo deny --version >/dev/null 2>&1); then
+            cargo deny check --config "$DENY_CONFIG" || AUDIT_FAILED=1
+          else
+            echo "cargo-deny is required for audit-rust" >&2
+            AUDIT_FAILED=1
           fi
+          exit "$AUDIT_FAILED"
