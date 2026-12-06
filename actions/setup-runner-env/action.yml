@@ -38,8 +38,6 @@ runs:
         echo "Configuring Linux runner environment..."
         PATHS_TO_ADD=(
           "$HOME/.cargo/bin"
-          "$HOME/.cargo-okf/bin"
-          "$HOME/.okf-bin"
           "$HOME/.local/bin"
           "$HOME/go/bin"
           "/usr/local/go/bin"
@@ -150,8 +148,6 @@ runs:
           'C:\Program Files\Go\bin',
           'C:\Program Files\nodejs',
           (Join-Path $userProfile 'AppData\Roaming\npm'),
-          (Join-Path $userProfile '.okf-bin'),
-          (Join-Path $userProfile '.cargo-okf\bin')
         )
         foreach ($bin in $extraBins) {
           if (Test-Path $bin) {
