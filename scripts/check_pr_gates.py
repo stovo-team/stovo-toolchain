@@ -21,7 +21,6 @@ DEFAULT_IGNORED_EXTENSIONS = {
 }
 
 DEFAULT_IGNORED_PATHS = [
-    ".okf-index/",
     "uv.lock",
     "Cargo.lock",
     "package-lock.json",

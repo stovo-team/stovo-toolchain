@@ -13,6 +13,3 @@ venv/
 .ruff_cache/
 .coverage
 htmlcov/
-
-# Local OKF
-.okf-index/

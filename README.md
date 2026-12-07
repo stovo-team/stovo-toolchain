@@ -17,16 +17,13 @@ flowchart LR
         direction TB
         QG["⚡ <b>Quality & Cognitive Gate</b><br/>• PR Size (&le; 400 LOC) & Anti-Test-Weakening<br/>• Linters: Go, Kotlin, React, Python, Rust<br/>• Architectural Boundaries"]
         SG["🔒 <b>Security & SAST Gate</b><br/>• Gitleaks (секреты и токены)<br/>• Semgrep (SAST уязвимости)<br/>• Dependency Audits"]
-        OG["🧠 <b>OKF Knowledge Gate</b><br/>• okf-agent validate & docs check<br/>• Контроль дрифта базы знаний"]
     end
 
     Setup --> QG
     Setup --> SG
-    Setup --> OG
 
     QG --> Decision{Все проверки<br/>пройдены?}
     SG --> Decision
-    OG --> Decision
 
     Decision -->|Да| Merge([✅ Merge разрешен])
     Decision -->|Нет| Blocked([❌ PR заблокирован])
@@ -46,9 +43,8 @@ stovo-toolchain/
 │   ├── workflows/
 │   │   ├── reusable-quality-gate.yml   # Качество, линтинг (Go, Kotlin, React, Python, Rust, OPF)
 │   │   ├── reusable-security-gate.yml  # SAST, секреты и аудит цепочек поставок
-│   │   ├── reusable-okf-gate.yml       # Валидация базы знаний и предотвращение рассинхрона ИИ
 │   │   └── ci-test-toolchain.yml       # Тестирование самого toolchain
-│   └── PULL_REQUEST_TEMPLATE.md        # Шаблон PR с чек-листом когнитивного долга
+│   └── PULL_REQUEST_TEMPLATE.md        # Шаблон PR с чек-листом качества и безопасности
 ├── actions/
 │   ├── kiri-build/                    # Kiri Forge image build action
 │   ├── kiri-maintenance/              # Docker, Forge cache and Kiri disk cleanup
@@ -78,9 +74,8 @@ stovo-toolchain/
 
 ---
 
-## 🧠 Устранение когнитивного долга и роль OKF-Agent
+## 🧠 Качество и когнитивный долг
 
-### Что такое когнитивный долг в Stovo Team?
 1. **Усталость от код-ревью (Review Fatigue):** Когда PR содержит 1000+ строк, рецензенты и AI-модели перестают замечать архитектурные огрехи и критические баги.
    * *Решение:* `scripts/check_pr_gates.py` ограничивает размер PR до **400 LOC** (с игнорированием lock-файлов, картинок, бинарников).
 2. **Эрозия тестового покрытия (Anti-Test-Weakening):** При срочных правках разработчики или AI-агенты иногда ослабляют проверки (`assert`), удаляют тесты или вешают маркеры `@skip` / `#[ignore]`.
@@ -89,12 +84,6 @@ stovo-toolchain/
    * *Решение:* Базовые конфиги линтеров контролируют чистую архитектуру:
      * В **Go**: `depguard` в `configs/go/.golangci.base.yml` запрещает `domain`, `ports` и `features` импортировать `adapters`, `repository` или `transport`.
      * В **Python**: `import-linter`.
-4. **Рассинхрон контекста и галлюцинации ИИ (Knowledge Drift & OKF-Agent):**
-   * В экосистеме Stovo кодом манипулируют как инженеры, так и ИИ-агенты (Codex, Claude Code, Cursor, Gemini CLI).
-   * Если код изменился, а концепции, архитектурные инварианты и документация в `.okf/` не обновлены, следующий агент будет оперировать устаревшими знаниями и порождать деградацию системы.
-   * **Где работает `okf-agent`:**
-     * Локально через pre-commit: хук `okf-update` автоматически индексирует измененные файлы.
-     * В CI: `reusable-okf-gate.yml` запускает `okf-agent validate` и `okf-agent gate .`, запрещая мерж, если документация или факты рассинхронизированы с кодовой базой.
 
 ---
 
@@ -128,7 +117,7 @@ stovo-toolchain/
 ### Шаг 1. CI Workflow (`.github/workflows/ci.yml`)
 
 ```yaml
-name: CI Quality, Security & Knowledge Gate
+name: CI Quality & Security Gates
 
 on:
   push:
@@ -162,8 +151,6 @@ jobs:
       audit-go: true
       audit-frontend: true
 
-  okf-gate:
-    uses: stovo-team/stovo-toolchain/.github/workflows/reusable-okf-gate.yml@main
 ```
 
 ### Шаг 2. Pre-commit хуки (`.pre-commit-config.yaml`)
@@ -175,8 +162,6 @@ repos:
     hooks:
       - id: check-pr-gates
       - id: gitleaks
-      - id: okf-update
-      - id: okf-gate
 ```
 
 ---
@@ -195,11 +180,10 @@ repos:
 
 ## 🔮 Интеграция и развитие OPF (Open Prompt Format)
 
-В проектах с ИИ (`stovo-intelligence`, `okf-agent`, клиентские агенты) промпты не должны храниться как неструктурированные строки.
+В проектах с ИИ (`stovo-intelligence`, клиентские агенты) промпты не должны храниться как неструктурированные строки.
 В `stovo-toolchain` добавлена поддержка **OPF-гейта (`opf-check`)**:
 1. **Валидация синтаксиса:** `opf check .` проверяет frontmatter (`opf/0.2`, `opf/0.3`), наличие и обязательность полей `inputs`.
-2. **Синергия OKF и OPF:** `okf-agent` хранит знания и правила поведения агента, а OPF — конкретные версионируемые шаблоны системных и пользовательских промптов.
-3. **Roadmap развития OPF:**
+2. **Roadmap развития OPF:**
    * **Kotlin SDK для OPF:** Добавить парсер промптов для `stovo-android` (сейчас реализованы Go, Python, Rust).
    * **Автоматические Prompt Regression Evals:** Интеграция Promptfoo / OPF evals в CI для контроля качества генерации при изменении шаблонов.
    * **Стабилизация спецификации v0.3:** Финализация расширений пространств имен и строгой типизации входов.

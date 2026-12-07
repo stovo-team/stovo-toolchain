@@ -9,7 +9,6 @@ description = "Global allowlist for fixtures, documentation examples, and synthe
 paths = [
     '''tests/.*''',
     '''test/.*''',
-    '''\.okf/.*''',
     '''docs/.*''',
     '''\.env\.example''',
     '''\.env\.deploy\.example''',
